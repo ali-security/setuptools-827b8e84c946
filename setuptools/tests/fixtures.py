@@ -53,8 +53,10 @@ def sample_project(tmp_path):
     Clone the 'sampleproject' and return a path to it.
     """
     cmd = ['git', 'clone', 'https://github.com/pypa/sampleproject']
+    checkout = ['git', 'checkout', 'd4ee05fdc03e848ed6e7065d8fe8e833a3c8c0b2']
     try:
         subprocess.check_call(cmd, cwd=str(tmp_path))
+        subprocess.check_call(checkout, cwd=str(tmp_path / 'sampleproject'))
     except Exception:
         pytest.skip("Unable to clone sampleproject")
     return tmp_path / 'sampleproject'
