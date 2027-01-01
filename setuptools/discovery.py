@@ -57,6 +57,8 @@ from typing import (
 
 import _distutils_hack.override  # noqa: F401
 
+from . import unicode_utils
+
 from distutils import log
 from distutils.util import convert_path
 
@@ -126,7 +128,15 @@ class _Finder:
         Given a list of patterns, return a callable that will be true only if
         the input matches at least one of the patterns.
         """
-        return lambda name: any(fnmatchcase(name, pat) for pat in patterns)
+        # Match in a single Unicode normalization form. Package and module
+        # names are built from directory entries read off disk (NFD on macOS
+        # APFS/HFS+) while the patterns come from the configuration (typically
+        # NFC), so the two can spell the same name yet differ byte-for-byte,
+        # letting an ``exclude`` silently fail (GHSA-h35f-9h28-mq5c).
+        normalized = [unicode_utils.normalize(pat) for pat in patterns]
+        return lambda name: any(
+            fnmatchcase(unicode_utils.normalize(name), pat) for pat in normalized
+        )
 
 
 class PackageFinder(_Finder):

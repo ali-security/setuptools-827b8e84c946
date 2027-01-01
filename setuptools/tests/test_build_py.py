@@ -1,6 +1,7 @@
 import os
 import stat
 import shutil
+import unicodedata
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -52,6 +53,42 @@ def test_recursive_in_package_data_glob(tmpdir_cwd):
 
     assert stat.S_ISREG(os.stat('build/lib/path/subpath/subsubpath/data').st_mode), \
         "File is not included"
+
+
+def test_exclude_package_data_unicode_normalization(tmpdir_cwd):
+    """
+    An ``exclude-package-data`` pattern authored NFC must drop a data file
+    whose on-disk name is NFD: on macOS APFS/HFS+ the two name the same file,
+    and even on a normalization-exact filesystem the decomposed name can be
+    committed and reach the build. Otherwise the file is published in the
+    wheel despite the exclusion.
+
+    Regression test for GHSA-h35f-9h28-mq5c.
+    """
+    nfc = unicodedata.normalize('NFC', 'caf\u00e9.key')
+    nfd = unicodedata.normalize('NFD', nfc)
+    assert nfc != nfd  # the two byte forms genuinely differ
+    os.mkdir('pkg')
+    Path('pkg', '__init__.py').touch()
+    # the data file lands on disk under its decomposed (NFD) name ...
+    Path('pkg', nfd).write_text('secret', encoding='utf-8')
+    Path('pkg', 'keep.txt').write_text('data', encoding='utf-8')
+    dist = Distribution(dict(
+        script_name='setup.py',
+        script_args=['build_py'],
+        packages=['pkg'],
+        package_data={'pkg': ['*']},
+        exclude_package_data={'pkg': [nfc]},
+    ))
+    dist.parse_command_line()
+    dist.run_commands()
+
+    built = {
+        unicodedata.normalize('NFC', p.name)
+        for p in Path('build', 'lib', 'pkg').iterdir()
+    }
+    assert 'keep.txt' in built
+    assert nfc not in built, "excluded file leaked into the build"
 
 
 def test_read_only(tmpdir_cwd):
