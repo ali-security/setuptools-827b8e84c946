@@ -238,6 +238,42 @@ class TestPackageIndex:
         ).format(**locals())
         os_system_mock.assert_called_once_with(expected)
 
+    @pytest.mark.parametrize(
+        'url',
+        [
+            'https://anyhost/%2fhome%2fuser%2f.ssh%2fauthorized_keys',
+            'https://anyhost/%2fetc%2fpasswd',
+            'https://anyhost/..%2f..%2fevil.tar.gz',
+            'https://anyhost/..%5c..%5cevil.tar.gz',
+            'https://anyhost/C:%5cevil.tar.gz',
+        ],
+    )
+    def test_resolve_download_filename_stays_in_tmpdir(self, tmpdir, url):
+        """
+        CVE-2025-47273: the download target must always be inside tmpdir.
+        """
+        du = setuptools.package_index.PackageIndex._resolve_download_filename
+        root = os.path.realpath(str(tmpdir))
+        result = du(url, root)
+        assert os.path.dirname(result) == root
+        assert os.path.realpath(result).startswith(root + os.sep)
+
+    def test_resolve_download_filename_normal(self, tmpdir):
+        du = setuptools.package_index.PackageIndex._resolve_download_filename
+        url = 'https://files.pythonhosted.org/packages/setuptools-78.1.0.tar.gz'
+        result = du(url, str(tmpdir))
+        assert result == os.path.join(str(tmpdir), 'setuptools-78.1.0.tar.gz')
+
+    def test_resolve_download_filename_guard(self, tmpdir, monkeypatch):
+        """
+        The tmpdir guard rejects any name that escapes tmpdir.
+        """
+        cls = setuptools.package_index.PackageIndex
+        monkeypatch.setattr(cls, '_sanitize', staticmethod(lambda name: name))
+        url = 'https://anyhost/%2fetc%2fpasswd'
+        with pytest.raises(ValueError, match="Invalid filename"):
+            cls._resolve_download_filename(url, str(tmpdir))
+
 
 class TestContentCheckers:
     def test_md5(self):
